@@ -8,6 +8,7 @@ from stocks_api.config import get_settings
 from stocks_api.services.polygon import (
     PolygonClient,
     PolygonNotFound,
+    PolygonRateLimited,
     PolygonUpstreamError,
 )
 
@@ -28,7 +29,9 @@ async def test_real_polygon_returns_data_for_aapl_within_fallback_window() -> No
         assert "close" in result
     except PolygonNotFound:
         pytest.skip("Polygon returned NOT_FOUND for the whole fallback window")
+    except PolygonRateLimited as exc:
+        pytest.skip(f"Polygon rate-limited / auth issue (likely free-tier key): {exc}")
     except PolygonUpstreamError as exc:
-        pytest.skip(f"Polygon returned upstream error (likely rate limit / auth): {exc}")
+        pytest.skip(f"Polygon returned upstream error: {exc}")
     finally:
         await client.aclose()

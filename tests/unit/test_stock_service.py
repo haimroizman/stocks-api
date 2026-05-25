@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from stocks_api.services.marketwatch import ScrapeBlockedError
-from stocks_api.services.polygon import PolygonNotFound, PolygonUpstreamError
+from stocks_api.services.polygon import PolygonNotFound, PolygonRateLimited, PolygonUpstreamError
 from stocks_api.services.stock_service import StockService
 
 POLYGON_OK: dict[str, Any] = {
@@ -79,6 +79,15 @@ async def test_polygon_upstream_error_propagates() -> None:
     service = _make_service(polygon_exc=PolygonUpstreamError("503"))
     with pytest.raises(PolygonUpstreamError):
         await service.get_stock("AAPL")
+
+
+async def test_polygon_rate_limited_degrades_with_warning() -> None:
+    service = _make_service(polygon_exc=PolygonRateLimited("403"))
+    stock = await service.get_stock("AAPL")
+    assert stock.close is None
+    assert stock.from_ is None
+    assert stock.performance == {"5 Day": "+1.0%"}
+    assert any("rate limit" in w.lower() or "quota" in w.lower() for w in stock.warnings)
 
 
 async def test_symbol_is_uppercased_before_calls() -> None:

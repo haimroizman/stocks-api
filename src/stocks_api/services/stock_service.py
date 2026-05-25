@@ -11,6 +11,7 @@ from stocks_api.services.marketwatch import MarketWatchClient, ScrapeBlockedErro
 from stocks_api.services.polygon import (
     PolygonClient,
     PolygonNotFound,
+    PolygonRateLimited,
     PolygonUpstreamError,
 )
 
@@ -45,12 +46,17 @@ class StockService:
             polygon_task, marketwatch_task, amount_task, return_exceptions=True
         )
 
-        # Polygon errors: NOT_FOUND degrades, UpstreamError propagates.
+        # Polygon errors: UpstreamError propagates; RateLimited and NotFound degrade gracefully.
         warnings: list[str] = []
         polygon_data: dict[str, Any] = {}
         if isinstance(polygon_payload, PolygonUpstreamError):
             raise polygon_payload
-        if isinstance(polygon_payload, PolygonNotFound):
+        if isinstance(polygon_payload, PolygonRateLimited):
+            warnings.append(
+                f"Polygon: rate limit or quota reached for {symbol} (free-tier API key); "
+                f"performance data still shown if available"
+            )
+        elif isinstance(polygon_payload, PolygonNotFound):
             warnings.append(
                 f"Polygon: no data available in last {self._fallback_days + 1} days for {symbol}"
             )

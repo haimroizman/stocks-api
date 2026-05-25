@@ -15,8 +15,18 @@ class PolygonNotFound(PolygonError):
     """Polygon returned status=NOT_FOUND for the requested date (or HTTP 404)."""
 
 
+class PolygonRateLimited(PolygonError):
+    """Polygon rejected the request due to auth, quota, or rate-limit.
+
+    Raised on HTTP 401/403/429 or payload status NOT_AUTHORIZED.
+    Distinct from PolygonUpstreamError (which signals a real server outage and maps to 502)
+    and from PolygonNotFound (no data for this date). Callers may choose to degrade
+    (return partial response with a warning) rather than fail hard.
+    """
+
+
 class PolygonUpstreamError(PolygonError):
-    """Polygon returned 5xx, 429, or a network error."""
+    """Polygon returned 5xx or other unexpected error."""
 
 
 _BASE_URL = "https://api.polygon.io/v1/open-close"
@@ -58,6 +68,10 @@ class PolygonClient:
 
         if response.status_code == 404:
             raise PolygonNotFound(f"Polygon 404 for {symbol} on {on_date}")
+        if response.status_code in (401, 403, 429):
+            raise PolygonRateLimited(
+                f"Polygon {response.status_code} for {symbol}: {response.text[:200]}"
+            )
         if response.status_code >= 400:
             raise PolygonUpstreamError(
                 f"Polygon {response.status_code} for {symbol}: {response.text[:200]}"
@@ -67,6 +81,8 @@ class PolygonClient:
         status_value = payload.get("status")
         if status_value == "NOT_FOUND":
             raise PolygonNotFound(f"Polygon NOT_FOUND for {symbol} on {on_date}")
+        if status_value == "NOT_AUTHORIZED":
+            raise PolygonRateLimited(f"Polygon NOT_AUTHORIZED for {symbol}: {response.text[:200]}")
         if status_value is not None and status_value != "OK":
             raise PolygonUpstreamError(
                 f"Polygon status={status_value} for {symbol}: {response.text[:200]}"
@@ -83,6 +99,8 @@ class PolygonClient:
 
         Total worst-case calls: 1 + fallback_days. Raises PolygonNotFound if every
         attempt returns NOT_FOUND; propagates PolygonUpstreamError immediately.
+        PolygonRateLimited also propagates immediately — walking back days cannot fix an
+        auth/quota/rate-limit issue and would waste fallback_days extra API calls.
         """
         from datetime import timedelta
 
