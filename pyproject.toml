@@ -36,6 +36,7 @@ packages = ["src/stocks_api"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = [
     "integration: hits real upstream services (Polygon, MarketWatch); opt-in via `-m integration`",
