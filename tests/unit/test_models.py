@@ -26,8 +26,8 @@ def test_stock_uses_from_alias_in_json() -> None:
 
 
 def test_stock_can_be_built_with_alias_input() -> None:
-    """Polygon's response uses 'from' — model must accept that key directly."""
-    polygon_payload: dict[str, object] = {
+    """Polygon's response uses 'from' — model must accept that key when splatted via **kwargs."""
+    polygon_payload: dict[str, str | float | int] = {
         "status": "OK",
         "from": "2023-01-09",
         "symbol": "AAPL",
@@ -38,10 +38,8 @@ def test_stock_can_be_built_with_alias_input() -> None:
         "volume": 70790813,
         "afterHours": 129.85,
         "preMarket": 129.6,
-        "performance": {},
-        "amount": 0,
     }
-    stock = Stock.model_validate(polygon_payload)
+    stock = Stock(**polygon_payload, performance={}, amount=0)  # type: ignore[arg-type]
     assert stock.from_ == "2023-01-09"
 
 
