@@ -105,3 +105,27 @@ async def test_fetch_daily_uses_cache_on_repeat_call() -> None:
     await client.fetch_daily("AAPL", today)  # should be cached
     assert route.call_count == 1
     await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_raises_upstream_on_403() -> None:
+    today = date(2024, 6, 17)
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(403, text="Forbidden")
+    )
+    client = PolygonClient(api_key="bad-key", timeout_seconds=5)
+    with pytest.raises(PolygonUpstreamError):
+        await client.fetch_daily("AAPL", today)
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_raises_upstream_on_payload_status_not_authorized() -> None:
+    today = date(2024, 6, 17)
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(200, json={"status": "NOT_AUTHORIZED"})
+    )
+    client = PolygonClient(api_key="bad-key", timeout_seconds=5)
+    with pytest.raises(PolygonUpstreamError):
+        await client.fetch_daily("AAPL", today)
+    await client.aclose()

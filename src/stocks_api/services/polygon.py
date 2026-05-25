@@ -58,14 +58,19 @@ class PolygonClient:
 
         if response.status_code == 404:
             raise PolygonNotFound(f"Polygon 404 for {symbol} on {on_date}")
-        if response.status_code >= 500 or response.status_code == 429:
+        if response.status_code >= 400:
             raise PolygonUpstreamError(
                 f"Polygon {response.status_code} for {symbol}: {response.text[:200]}"
             )
 
         payload: dict[str, Any] = response.json()
-        if payload.get("status") == "NOT_FOUND":
+        status_value = payload.get("status")
+        if status_value == "NOT_FOUND":
             raise PolygonNotFound(f"Polygon NOT_FOUND for {symbol} on {on_date}")
+        if status_value is not None and status_value != "OK":
+            raise PolygonUpstreamError(
+                f"Polygon status={status_value} for {symbol}: {response.text[:200]}"
+            )
 
         if self._cache is not None:
             await self._cache.set(cache_key, payload, ttl=self._cache_ttl)
