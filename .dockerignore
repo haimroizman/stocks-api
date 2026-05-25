@@ -1,0 +1,16 @@
+.venv
+.git
+.gitignore
+.idea
+.vscode
+.mypy_cache
+.pytest_cache
+.ruff_cache
+__pycache__
+*.pyc
+tests/
+docs/
+README.md
+*.md
+local.db
+*.sqlite*
