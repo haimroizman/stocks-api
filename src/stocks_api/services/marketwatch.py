@@ -1,6 +1,21 @@
-"""MarketWatch performance scraper: pure HTML parser + (later) fetch chain."""
+"""MarketWatch performance scraper: pure HTML parser + fetch chain."""
 
+import logging
+
+import httpx
 from bs4 import BeautifulSoup, Tag
+
+_LOGGER = logging.getLogger(__name__)
+
+_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+_DEFAULT_HEADERS = {
+    "User-Agent": _USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 
 
 def parse_performance_table(html: str) -> dict[str, str]:
@@ -42,3 +57,63 @@ def parse_performance_table(html: str) -> dict[str, str]:
         if label and value:
             result[label] = value
     return result
+
+
+class ScrapeBlockedError(Exception):
+    """Both fetch attempts (httpx and curl-cffi) failed to return a parseable page."""
+
+
+class MarketWatchClient:
+    """Fetches the MarketWatch stock page using httpx, with curl-cffi as a fallback.
+
+    The chain logs `scrape_path=httpx|curl-cffi|failed` for every request so behaviour
+    in different environments (reviewer's machine vs. ours) is observable.
+    """
+
+    def __init__(self, timeout_seconds: float = 15.0) -> None:
+        self._timeout = timeout_seconds
+        self._httpx = httpx.AsyncClient(timeout=timeout_seconds, headers=_DEFAULT_HEADERS)
+
+    async def aclose(self) -> None:
+        await self._httpx.aclose()
+
+    async def fetch_performance(self, symbol: str) -> dict[str, str]:
+        url = f"https://www.marketwatch.com/investing/stock/{symbol.lower()}"
+
+        # 1) Primary: httpx
+        try:
+            response = await self._httpx.get(url)
+            if response.status_code == 200:
+                parsed = parse_performance_table(response.text)
+                if parsed:
+                    _LOGGER.info("marketwatch_fetch symbol=%s scrape_path=httpx", symbol)
+                    return parsed
+        except httpx.HTTPError as exc:
+            _LOGGER.warning("marketwatch_fetch httpx error symbol=%s err=%s", symbol, exc)
+
+        # 2) Fallback: curl-cffi
+        try:
+            html = await self._fetch_with_curl_cffi(url)
+            parsed = parse_performance_table(html)
+            if parsed:
+                _LOGGER.info("marketwatch_fetch symbol=%s scrape_path=curl-cffi", symbol)
+                return parsed
+        except Exception as exc:  # broad catch: fall through if curl path raises anything
+            _LOGGER.warning("marketwatch_fetch curl-cffi error symbol=%s err=%s", symbol, exc)
+
+        _LOGGER.warning("marketwatch_fetch symbol=%s scrape_path=failed", symbol)
+        raise ScrapeBlockedError(f"Could not scrape MarketWatch for {symbol}")
+
+    async def _fetch_with_curl_cffi(self, url: str) -> str:
+        """Fallback fetch using curl-cffi to defeat TLS/JA3 fingerprint blocks.
+
+        curl-cffi's async interface is `AsyncSession`. We run it inside the async
+        event loop directly.
+        """
+        from curl_cffi.requests import AsyncSession
+
+        async with AsyncSession() as session:
+            response = await session.get(
+                url, headers=_DEFAULT_HEADERS, impersonate="chrome120", timeout=self._timeout
+            )
+            return str(response.text)
