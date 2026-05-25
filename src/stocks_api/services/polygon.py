@@ -52,3 +52,24 @@ class PolygonClient:
         if payload.get("status") == "NOT_FOUND":
             raise PolygonNotFound(f"Polygon NOT_FOUND for {symbol} on {on_date}")
         return payload
+
+    async def fetch_daily_with_fallback(
+        self, symbol: str, start_date: date, fallback_days: int
+    ) -> dict[str, Any]:
+        """Try `start_date` then each prior calendar day up to `fallback_days` more attempts.
+
+        Total worst-case calls: 1 + fallback_days. Raises PolygonNotFound if every
+        attempt returns NOT_FOUND; propagates PolygonUpstreamError immediately.
+        """
+        from datetime import timedelta
+
+        for offset in range(fallback_days + 1):
+            attempt_date = start_date - timedelta(days=offset)
+            try:
+                return await self.fetch_daily(symbol, attempt_date)
+            except PolygonNotFound:
+                continue
+        raise PolygonNotFound(
+            f"No Polygon data for {symbol} in window "
+            f"{start_date - timedelta(days=fallback_days)}..{start_date}"
+        )

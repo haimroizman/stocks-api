@@ -1,11 +1,12 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
 
-from stocks_api.services.polygon import PolygonClient
+from stocks_api.services.polygon import PolygonClient, PolygonNotFound, PolygonUpstreamError
 
 FIXTURE = json.loads((Path(__file__).parent.parent / "fixtures" / "polygon_aapl.json").read_text())
 
@@ -31,4 +32,61 @@ async def test_fetch_daily_passes_api_key_as_query_param() -> None:
     client = PolygonClient(api_key="my-secret-key", timeout_seconds=5)
     await client.fetch_daily("AAPL", date(2023, 1, 9))
     assert "apiKey=my-secret-key" in str(route.calls.last.request.url)
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_with_fallback_uses_today_when_available() -> None:
+    today = date(2024, 6, 17)  # arbitrary Monday
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(200, json=FIXTURE)
+    )
+    client = PolygonClient(api_key="k", timeout_seconds=5)
+    result = await client.fetch_daily_with_fallback("AAPL", today, fallback_days=3)
+    assert result["status"] == "OK"
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_with_fallback_walks_back_on_not_found() -> None:
+    today = date(2024, 6, 17)
+    not_found_body = {"status": "NOT_FOUND"}
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(200, json=not_found_body)
+    )
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today - timedelta(days=1)}").mock(
+        return_value=httpx.Response(200, json=not_found_body)
+    )
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today - timedelta(days=2)}").mock(
+        return_value=httpx.Response(200, json=FIXTURE)
+    )
+    client = PolygonClient(api_key="k", timeout_seconds=5)
+    result = await client.fetch_daily_with_fallback("AAPL", today, fallback_days=7)
+    assert result["status"] == "OK"
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_with_fallback_raises_when_window_exhausted() -> None:
+    today = date(2024, 6, 17)
+    not_found_body = {"status": "NOT_FOUND"}
+    for delta in range(0, 4):  # today + 3 prior = 4 calls
+        respx.get(
+            f"https://api.polygon.io/v1/open-close/AAPL/{today - timedelta(days=delta)}"
+        ).mock(return_value=httpx.Response(200, json=not_found_body))
+    client = PolygonClient(api_key="k", timeout_seconds=5)
+    with pytest.raises(PolygonNotFound):
+        await client.fetch_daily_with_fallback("AAPL", today, fallback_days=3)
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_with_fallback_propagates_upstream_error() -> None:
+    today = date(2024, 6, 17)
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(503)
+    )
+    client = PolygonClient(api_key="k", timeout_seconds=5)
+    with pytest.raises(PolygonUpstreamError):
+        await client.fetch_daily_with_fallback("AAPL", today, fallback_days=3)
     await client.aclose()
