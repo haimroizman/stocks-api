@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any
 
 import httpx
+from aiocache import BaseCache  # type: ignore[import-untyped]
 
 
 class PolygonError(Exception):
@@ -22,9 +23,17 @@ _BASE_URL = "https://api.polygon.io/v1/open-close"
 
 
 class PolygonClient:
-    def __init__(self, api_key: str, timeout_seconds: float = 10.0) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        timeout_seconds: float = 10.0,
+        cache: BaseCache | None = None,
+        cache_ttl: int = 300,
+    ) -> None:
         self._api_key = api_key
         self._client = httpx.AsyncClient(timeout=timeout_seconds)
+        self._cache = cache
+        self._cache_ttl = cache_ttl
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -35,6 +44,12 @@ class PolygonClient:
         Raises PolygonNotFound when the data isn't available for that date,
         PolygonUpstreamError for network/server failures.
         """
+        cache_key = f"polygon:{symbol}:{on_date.isoformat()}"
+        if self._cache is not None:
+            cached: dict[str, Any] | None = await self._cache.get(cache_key)
+            if cached is not None:
+                return cached
+
         url = f"{_BASE_URL}/{symbol}/{on_date.isoformat()}"
         try:
             response = await self._client.get(url, params={"apiKey": self._api_key})
@@ -51,6 +66,9 @@ class PolygonClient:
         payload: dict[str, Any] = response.json()
         if payload.get("status") == "NOT_FOUND":
             raise PolygonNotFound(f"Polygon NOT_FOUND for {symbol} on {on_date}")
+
+        if self._cache is not None:
+            await self._cache.set(cache_key, payload, ttl=self._cache_ttl)
         return payload
 
     async def fetch_daily_with_fallback(

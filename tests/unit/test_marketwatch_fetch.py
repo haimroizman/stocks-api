@@ -3,6 +3,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from aiocache import SimpleMemoryCache  # type: ignore[import-untyped]
 from pytest import MonkeyPatch
 
 from stocks_api.services.marketwatch import (
@@ -55,4 +56,17 @@ async def test_fetch_performance_treats_challenge_page_as_blocked(
     client = MarketWatchClient(timeout_seconds=5)
     with pytest.raises(ScrapeBlockedError):
         await client.fetch_performance("AAPL")
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_performance_uses_cache_on_repeat_call() -> None:
+    route = respx.get("https://www.marketwatch.com/investing/stock/aapl").mock(
+        return_value=httpx.Response(200, text=FIXTURE_HTML)
+    )
+    cache = SimpleMemoryCache()
+    client = MarketWatchClient(timeout_seconds=5, cache=cache, cache_ttl=60)
+    await client.fetch_performance("AAPL")
+    await client.fetch_performance("AAPL")
+    assert route.call_count == 1
     await client.aclose()

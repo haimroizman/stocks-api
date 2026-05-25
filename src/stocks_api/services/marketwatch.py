@@ -3,6 +3,7 @@
 import logging
 
 import httpx
+from aiocache import BaseCache  # type: ignore[import-untyped]
 from bs4 import BeautifulSoup, Tag
 
 _LOGGER = logging.getLogger(__name__)
@@ -70,14 +71,28 @@ class MarketWatchClient:
     in different environments (reviewer's machine vs. ours) is observable.
     """
 
-    def __init__(self, timeout_seconds: float = 15.0) -> None:
+    def __init__(
+        self,
+        timeout_seconds: float = 15.0,
+        cache: BaseCache | None = None,
+        cache_ttl: int = 600,
+    ) -> None:
         self._timeout = timeout_seconds
         self._httpx = httpx.AsyncClient(timeout=timeout_seconds, headers=_DEFAULT_HEADERS)
+        self._cache = cache
+        self._cache_ttl = cache_ttl
 
     async def aclose(self) -> None:
         await self._httpx.aclose()
 
     async def fetch_performance(self, symbol: str) -> dict[str, str]:
+        symbol = symbol.upper()
+        cache_key = f"marketwatch:{symbol}"
+        if self._cache is not None:
+            cached: dict[str, str] | None = await self._cache.get(cache_key)
+            if cached is not None:
+                return cached
+
         url = f"https://www.marketwatch.com/investing/stock/{symbol.lower()}"
 
         # 1) Primary: httpx
@@ -87,6 +102,8 @@ class MarketWatchClient:
                 parsed = parse_performance_table(response.text)
                 if parsed:
                     _LOGGER.info("marketwatch_fetch symbol=%s scrape_path=httpx", symbol)
+                    if self._cache is not None:
+                        await self._cache.set(cache_key, parsed, ttl=self._cache_ttl)
                     return parsed
         except httpx.HTTPError as exc:
             _LOGGER.warning("marketwatch_fetch httpx error symbol=%s err=%s", symbol, exc)
@@ -97,6 +114,8 @@ class MarketWatchClient:
             parsed = parse_performance_table(html)
             if parsed:
                 _LOGGER.info("marketwatch_fetch symbol=%s scrape_path=curl-cffi", symbol)
+                if self._cache is not None:
+                    await self._cache.set(cache_key, parsed, ttl=self._cache_ttl)
                 return parsed
         except Exception as exc:  # broad catch: fall through if curl path raises anything
             _LOGGER.warning("marketwatch_fetch curl-cffi error symbol=%s err=%s", symbol, exc)

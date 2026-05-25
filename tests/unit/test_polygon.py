@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from aiocache import SimpleMemoryCache  # type: ignore[import-untyped]
 
 from stocks_api.services.polygon import PolygonClient, PolygonNotFound, PolygonUpstreamError
 
@@ -89,4 +90,18 @@ async def test_fetch_daily_with_fallback_propagates_upstream_error() -> None:
     client = PolygonClient(api_key="k", timeout_seconds=5)
     with pytest.raises(PolygonUpstreamError):
         await client.fetch_daily_with_fallback("AAPL", today, fallback_days=3)
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_uses_cache_on_repeat_call() -> None:
+    today = date(2024, 6, 17)
+    route = respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(200, json=FIXTURE)
+    )
+    cache = SimpleMemoryCache()
+    client = PolygonClient(api_key="k", timeout_seconds=5, cache=cache, cache_ttl=60)
+    await client.fetch_daily("AAPL", today)
+    await client.fetch_daily("AAPL", today)  # should be cached
+    assert route.call_count == 1
     await client.aclose()
