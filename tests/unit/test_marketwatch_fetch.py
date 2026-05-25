@@ -11,9 +11,9 @@ from stocks_api.services.marketwatch import (
     ScrapeBlockedError,
 )
 
-FIXTURE_HTML = (
-    Path(__file__).parent.parent / "fixtures" / "marketwatch_aapl.html"
-).read_text(encoding="utf-8")
+FIXTURE_HTML = (Path(__file__).parent.parent / "fixtures" / "marketwatch_aapl.html").read_text(
+    encoding="utf-8"
+)
 
 
 @respx.mock
@@ -47,6 +47,7 @@ async def test_fetch_performance_treats_challenge_page_as_blocked(
     respx.get("https://www.marketwatch.com/investing/stock/aapl").mock(
         return_value=httpx.Response(200, text="<html><body>Just a moment...</body></html>")
     )
+
     # Patch the curl-cffi fallback so it ALSO returns a challenge — both paths fail.
     async def _fake_curl(self: MarketWatchClient, url: str) -> str:
         return "<html><body>Challenge</body></html>"

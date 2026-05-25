@@ -30,13 +30,13 @@ def parse_performance_table(html: str) -> dict[str, str]:
 
     # Locate the performance section. MarketWatch wraps it in a div with
     # 'performance' in its class. Fall back to searching for the heading text.
-    perf_container = soup.find(
-        "div", class_=lambda c: c is not None and "performance" in c.lower()
-    )
+    perf_container = soup.find("div", class_=lambda c: c is not None and "performance" in c.lower())
     if perf_container is None:
         heading = soup.find(
-            lambda tag: tag.name in ("h2", "h3", "header")
-            and tag.get_text(strip=True).lower() == "performance"
+            lambda tag: (
+                tag.name in ("h2", "h3", "header")
+                and tag.get_text(strip=True).lower() == "performance"
+            )
         )
         if heading is None:
             return {}

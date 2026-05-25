@@ -43,9 +43,7 @@ def _make_service(
     repo = AsyncMock()
     repo.get_amount.return_value = amount
 
-    return StockService(
-        polygon=polygon, marketwatch=marketwatch, repository=repo, fallback_days=7
-    )
+    return StockService(polygon=polygon, marketwatch=marketwatch, repository=repo, fallback_days=7)
 
 
 async def test_happy_path_returns_fully_populated_stock() -> None:

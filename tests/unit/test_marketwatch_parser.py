@@ -2,9 +2,9 @@ from pathlib import Path
 
 from stocks_api.services.marketwatch import parse_performance_table
 
-FIXTURE_HTML = (
-    Path(__file__).parent.parent / "fixtures" / "marketwatch_aapl.html"
-).read_text(encoding="utf-8")
+FIXTURE_HTML = (Path(__file__).parent.parent / "fixtures" / "marketwatch_aapl.html").read_text(
+    encoding="utf-8"
+)
 
 
 def test_parse_performance_returns_non_empty_dict() -> None:
