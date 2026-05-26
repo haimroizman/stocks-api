@@ -101,7 +101,7 @@ All values have sensible defaults; override at `docker run` time with `-e KEY=va
 | `MARKETWATCH_TIMEOUT_SECONDS` | `15` | HTTP timeout to MarketWatch |
 | `CACHE_TTL_POLYGON_SECONDS` | `300` | Polygon response cache TTL |
 | `CACHE_TTL_MARKETWATCH_SECONDS` | `600` | MarketWatch response cache TTL |
-| `DATABASE_URL` | `sqlite+aiosqlite:////data/stocks.db` | Persistence layer |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./stocks.db` (local) — the Dockerfile overrides this to `sqlite+aiosqlite:////data/stocks.db` so the SQLite file lives on the `/data` volume inside the container | Persistence layer |
 | `LOG_LEVEL` | `INFO` | stdlib logging level |
 
 ## Design notes

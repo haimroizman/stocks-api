@@ -23,7 +23,10 @@ class Settings(BaseSettings):
     cache_ttl_polygon_seconds: int = 300
     cache_ttl_marketwatch_seconds: int = 600
 
-    database_url: str = "sqlite+aiosqlite:////data/stocks.db"
+    # Default is CWD-relative so `uv run uvicorn ...` works out of the box on a
+    # developer machine. The Dockerfile overrides this with `/data/stocks.db`
+    # (an in-container path, mounted as a VOLUME for persistence).
+    database_url: str = "sqlite+aiosqlite:///./stocks.db"
     log_level: str = "INFO"
 
 
