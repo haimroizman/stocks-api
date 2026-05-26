@@ -141,6 +141,8 @@ This is a small addition beyond the assignment's listed Stock fields — it's an
 
 **Expected demo behaviour with the PDF-provided free-tier Polygon key:** Polygon's free tier returns `HTTP 403 NOT_AUTHORIZED` with the message *"Attempted to request today's data before end of day."* That is a **date-specific** block, not a key-wide failure, so the date-fallback loop treats it like `NOT_FOUND` and walks back. Historical data is allowed on the free tier, so the first prior trading day usually succeeds and the response comes back fully populated. If Polygon's 5-req/min cap is hit while walking back, the API returns `200 OK` with `null` Polygon fields, a warning like *"Polygon: rate limit reached..."*, and a populated `performance` dict from MarketWatch — the hybrid policy doing its job. Supply your own paid Polygon key via `POLYGON_API_KEY=...` for unrestricted access.
 
+**A note on back-to-back GETs:** the response cache stores entries per `(symbol, date)` and only on successful 200-OK responses. A cold-cache GET typically walks back ~5 calendar days to find the most recent trading day with data — consuming most or all of the free key's 5-req/min budget. The successful date is cached, but the dead dates (today's 403, weekend 404s) are not, so a second GET in the same minute walks back from today again and is likely to hit `HTTP 429` on the very first call → degrades to the rate-limit warning. After the 60-second rate-limit window resets, the next GET works again. Two clean workarounds exist (cache the walk-back's final result under today's key; cache negative responses too) — both are small one-shot improvements, deliberately deferred for this submission as scope-vs-value calls.
+
 ### Error handling summary
 
 | Failure | HTTP status | Body |
@@ -155,6 +157,8 @@ This is a small addition beyond the assignment's listed Stock fields — it's an
 ## Limitations
 
 - A bogus ticker (e.g. `XXXXXX`) does not return `404 Not Found` — it returns `200 OK` with all Polygon fields `null` and a warning. The current `PolygonNotFound` exception conflates "unknown ticker" with "no data in the fallback window". Distinguishing them would require introspecting Polygon's `404` response body (which sometimes carries `status: NOT_FOUND`) versus a clean `200 OK` with `status: NOT_FOUND`. Out of scope for this assignment but a one-class change away.
+
+- The Polygon cache only stores per-date successful responses; negative responses (404 / 403 / NOT_FOUND) are not cached, and the walk-back loop is not memoised under today's key. Practical effect: a cold-cache GET burns ~5 of the free key's 5-req/min budget walking back to the most recent trading day, so a second GET in the same minute typically degrades with a rate-limit warning until the 60-second window resets. Two clean fixes exist (cache the walk-back's final result under today's key; or cache negative responses too) — both are small one-shot improvements deliberately deferred for this submission.
 
 ## Project layout
 
