@@ -59,3 +59,17 @@ def test_post_body_rejects_negative_amount() -> None:
 def test_post_body_accepts_zero_and_positive() -> None:
     assert PostAmountBody(amount=0).amount == 0
     assert PostAmountBody(amount=5).amount == 5
+
+
+def test_stock_coerces_float_volume_to_int() -> None:
+    """Polygon returns volume as a float (sometimes with decimal places); spec requires int."""
+    stock = Stock(symbol="AAPL", volume=43670223.711414)  # type: ignore[arg-type]
+    assert stock.volume == 43670223
+    assert isinstance(stock.volume, int)
+
+
+def test_stock_accepts_scientific_notation_volume() -> None:
+    """PDF example uses scientific-notation float `7.0790813e+07`."""
+    stock = Stock(symbol="AAPL", volume=7.0790813e07)  # type: ignore[arg-type]
+    assert stock.volume == 70790813
+    assert isinstance(stock.volume, int)

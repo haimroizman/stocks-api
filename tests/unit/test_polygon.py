@@ -108,12 +108,41 @@ async def test_fetch_daily_uses_cache_on_repeat_call() -> None:
 
 
 @respx.mock
-async def test_fetch_daily_raises_rate_limited_on_403() -> None:
+async def test_fetch_daily_raises_not_found_on_403_so_loop_walks_back() -> None:
+    """403 is the free-tier 'today before EOD' block — walk-back-eligible, not a hard fail."""
     today = date(2024, 6, 17)
     respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
         return_value=httpx.Response(403, text="Forbidden")
     )
     client = PolygonClient(api_key="bad-key", timeout_seconds=5)
+
+    with pytest.raises(PolygonNotFound):
+        await client.fetch_daily("AAPL", today)
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_raises_not_found_on_payload_not_authorized() -> None:
+    """Payload status NOT_AUTHORIZED is the same free-tier today-block signal as HTTP 403."""
+    today = date(2024, 6, 17)
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(200, json={"status": "NOT_AUTHORIZED"})
+    )
+    client = PolygonClient(api_key="bad-key", timeout_seconds=5)
+
+    with pytest.raises(PolygonNotFound):
+        await client.fetch_daily("AAPL", today)
+    await client.aclose()
+
+
+@respx.mock
+async def test_fetch_daily_raises_rate_limited_on_429() -> None:
+    """429 still hard-fails — walking back would burn more quota."""
+    today = date(2024, 6, 17)
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
+        return_value=httpx.Response(429, text="Too many requests")
+    )
+    client = PolygonClient(api_key="k", timeout_seconds=5)
     from stocks_api.services.polygon import PolygonRateLimited
 
     with pytest.raises(PolygonRateLimited):
@@ -122,14 +151,18 @@ async def test_fetch_daily_raises_rate_limited_on_403() -> None:
 
 
 @respx.mock
-async def test_fetch_daily_raises_rate_limited_on_payload_not_authorized() -> None:
+async def test_fetch_daily_with_fallback_walks_back_through_403() -> None:
+    """Today returns 403, yesterday returns 200 OK — loop should succeed on day 1."""
+    from datetime import timedelta
+
     today = date(2024, 6, 17)
     respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today}").mock(
-        return_value=httpx.Response(200, json={"status": "NOT_AUTHORIZED"})
+        return_value=httpx.Response(403, text="Today blocked")
     )
-    client = PolygonClient(api_key="bad-key", timeout_seconds=5)
-    from stocks_api.services.polygon import PolygonRateLimited
-
-    with pytest.raises(PolygonRateLimited):
-        await client.fetch_daily("AAPL", today)
+    respx.get(f"https://api.polygon.io/v1/open-close/AAPL/{today - timedelta(days=1)}").mock(
+        return_value=httpx.Response(200, json=FIXTURE)
+    )
+    client = PolygonClient(api_key="k", timeout_seconds=5)
+    result = await client.fetch_daily_with_fallback("AAPL", today, fallback_days=3)
+    assert result["status"] == "OK"
     await client.aclose()

@@ -12,16 +12,21 @@ class PolygonError(Exception):
 
 
 class PolygonNotFound(PolygonError):
-    """Polygon returned status=NOT_FOUND for the requested date (or HTTP 404)."""
+    """Polygon returned no data for this specific date — caller should walk back.
+
+    Raised on:
+      * HTTP 404
+      * 200 OK with payload `status: "NOT_FOUND"`
+      * HTTP 403 / payload `status: "NOT_AUTHORIZED"` — the free tier blocks today's
+        data before end-of-day; historical dates work. Walking back fixes it.
+    """
 
 
 class PolygonRateLimited(PolygonError):
-    """Polygon rejected the request due to auth, quota, or rate-limit.
+    """Polygon rejected the request and walking back won't help.
 
-    Raised on HTTP 401/403/429 or payload status NOT_AUTHORIZED.
-    Distinct from PolygonUpstreamError (which signals a real server outage and maps to 502)
-    and from PolygonNotFound (no data for this date). Callers may choose to degrade
-    (return partial response with a warning) rather than fail hard.
+    Raised on HTTP 401 (bad key) or HTTP 429 (rate-limit exceeded). Caller should
+    degrade with a warning rather than burn the remaining quota walking back days.
     """
 
 
@@ -68,7 +73,11 @@ class PolygonClient:
 
         if response.status_code == 404:
             raise PolygonNotFound(f"Polygon 404 for {symbol} on {on_date}")
-        if response.status_code in (401, 403, 429):
+        if response.status_code == 403:
+            # Free tier: "Attempted to request today's data before end of day."
+            # Date-specific block — walking back to a prior trading day usually works.
+            raise PolygonNotFound(f"Polygon 403 for {symbol} on {on_date}: {response.text[:200]}")
+        if response.status_code in (401, 429):
             raise PolygonRateLimited(
                 f"Polygon {response.status_code} for {symbol}: {response.text[:200]}"
             )
@@ -82,7 +91,10 @@ class PolygonClient:
         if status_value == "NOT_FOUND":
             raise PolygonNotFound(f"Polygon NOT_FOUND for {symbol} on {on_date}")
         if status_value == "NOT_AUTHORIZED":
-            raise PolygonRateLimited(f"Polygon NOT_AUTHORIZED for {symbol}: {response.text[:200]}")
+            # Same reasoning as HTTP 403 above — free-tier today-only block.
+            raise PolygonNotFound(
+                f"Polygon NOT_AUTHORIZED for {symbol} on {on_date}: {response.text[:200]}"
+            )
         if status_value is not None and status_value != "OK":
             raise PolygonUpstreamError(
                 f"Polygon status={status_value} for {symbol}: {response.text[:200]}"

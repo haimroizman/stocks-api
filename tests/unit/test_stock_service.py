@@ -82,7 +82,7 @@ async def test_polygon_upstream_error_propagates() -> None:
 
 
 async def test_polygon_rate_limited_degrades_with_warning() -> None:
-    service = _make_service(polygon_exc=PolygonRateLimited("403"))
+    service = _make_service(polygon_exc=PolygonRateLimited("429"))
     stock = await service.get_stock("AAPL")
     assert stock.close is None
     assert stock.from_ is None

@@ -139,16 +139,15 @@ The `Stock` response includes a `warnings: []` field. It is populated when one o
 
 This is a small addition beyond the assignment's listed Stock fields — it's an operational signal, not a stock attribute, included because the hybrid error policy needs a way to surface partial failures without breaking the contract.
 
-**Expected demo behaviour with the PDF-provided free-tier Polygon key:** Polygon's 5-req/min cap (or quota) is typically hit within a handful of requests. When that happens, the API returns `200 OK` with all Polygon fields `null`, a warning like *"Polygon: rate limit or quota reached for AAPL (free-tier API key); performance data still shown if available"*, and a populated `performance` dict from MarketWatch. This is the hybrid policy doing its job. Supply your own paid Polygon key via `POLYGON_API_KEY=...` to see fully populated Polygon fields.
+**Expected demo behaviour with the PDF-provided free-tier Polygon key:** Polygon's free tier returns `HTTP 403 NOT_AUTHORIZED` with the message *"Attempted to request today's data before end of day."* That is a **date-specific** block, not a key-wide failure, so the date-fallback loop treats it like `NOT_FOUND` and walks back. Historical data is allowed on the free tier, so the first prior trading day usually succeeds and the response comes back fully populated. If Polygon's 5-req/min cap is hit while walking back, the API returns `200 OK` with `null` Polygon fields, a warning like *"Polygon: rate limit reached..."*, and a populated `performance` dict from MarketWatch — the hybrid policy doing its job. Supply your own paid Polygon key via `POLYGON_API_KEY=...` for unrestricted access.
 
 ### Error handling summary
 
 | Failure | HTTP status | Body |
 |---|---|---|
 | Polygon network / 5xx | `502` | `{"detail": "Upstream Polygon error: ..."}` |
-| Polygon 401/403/429 or payload `NOT_AUTHORIZED` | `200` | Stock with `null` Polygon fields + rate-limit warning |
-| Polygon `NOT_FOUND` across full window | `200` | Stock with `null` Polygon fields + warning |
-| Polygon `404` (ticker not found) | `200` | Stock with `null` Polygon fields + warning (conflated with NOT_FOUND-window — see Limitations) |
+| Polygon `401` (bad key) or `429` (rate-limit) | `200` | Stock with `null` Polygon fields + rate-limit warning |
+| Polygon `404` / payload `NOT_FOUND` / `403` (free-tier today-only) / payload `NOT_AUTHORIZED` | walked back; if data found on a prior trading day within the window → `200` with full data; if window exhausted → `200` + null + "no data in N days" warning |
 | MarketWatch fails | `200` | Stock with `performance: {}` + warning |
 | POST validation error | `422` | FastAPI default |
 | POST success | `201` | `{"message": "..."}` |
